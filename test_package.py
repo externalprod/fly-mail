@@ -22,9 +22,13 @@ try:
                     "--no-fund", "./" + packed["filename"]], check=True, cwd=root)
     cli = ["node", "node_modules/fly-mail/npm/cli.js"]
     assert subprocess.check_output([*cli, "--version"], cwd=root, text=True).strip() == version
-    subprocess.run([*cli, "init"], cwd=root, check=True)
+    assert subprocess.run([*cli, "init", "--invalid"], cwd=root, capture_output=True).returncode != 0
+    assert not (root / "postbox.conf").exists()
+    subprocess.run([*cli, "init", "--unprivileged"], cwd=root, check=True)
     config = root / "postbox.conf"
     before = config.read_bytes()
+    assert b"SUBMIT=127.0.0.1:1465" in before.splitlines()
+    assert b"POP=127.0.0.1:1995" in before.splitlines()
     assert subprocess.run([*cli, "init"], cwd=root, capture_output=True).returncode != 0
     assert config.read_bytes() == before
     if os.name != "nt":

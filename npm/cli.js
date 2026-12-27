@@ -12,7 +12,15 @@ const command = process.argv[2] || 'help';
 try {
   switch (command) {
     case 'init': {
-      const template = readFileSync(new URL('postbox.conf.example', root), 'utf8');
+      const option = process.argv[3];
+      if (process.argv.length > 4 || (option !== undefined && option !== '--unprivileged')) {
+        throw new Error('Usage: fly-mail init [--unprivileged]');
+      }
+      let template = readFileSync(new URL('postbox.conf.example', root), 'utf8');
+      if (option === '--unprivileged') {
+        template = template.replace(/^SUBMIT=.*$/m, 'SUBMIT=127.0.0.1:1465')
+          .replace(/^POP=.*$/m, 'POP=127.0.0.1:1995');
+      }
       writeFileSync('postbox.conf', template.replace(/^PASSWORD=$/m, 'PASSWORD=' + randomBytes(32).toString('hex')),
         {flag: 'wx', mode: 0o600});
       console.log('Created postbox.conf. Set ADDRESS and provide fullchain.pem and key.pem before starting.');
@@ -34,7 +42,7 @@ try {
     case '--version': console.log(version); break;
     case 'help':
     case '--help':
-      console.log('FlyMail ' + version + '\nUsage: fly-mail init | build | check | start | token | status | --version\nBuild, check and start require Cargo and a native C toolchain.');
+      console.log('FlyMail ' + version + '\nUsage: fly-mail init [--unprivileged] | build | check | start | token | status | --version\nBuild, check and start require Cargo and a native C toolchain.');
       break;
     default: throw new Error('Unknown command. Run fly-mail --help.');
   }

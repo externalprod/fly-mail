@@ -73,6 +73,8 @@ Non-native filenames are indexed at startup. The files keep their names and cont
 
 ## Node.js package
 
+For an unprivileged Linux account, use `npx fly-mail init --unprivileged` instead of `init`. It selects loopback ports 1465 for submission and 1995 for POP3S. Existing configurations are never overwritten.
+
 The `fly-mail` package includes the Rust source, CLI and a zero-dependency JavaScript client for Node.js 20+. Installing it runs no build scripts. Use the local tarball before registry publication.
 
 ```sh
