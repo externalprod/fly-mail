@@ -37,12 +37,118 @@ fn plain_requires_matching_identity() {
         assert!(plain_fields(invalid).is_none())
     }
 }
-pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
+
+fn address(s: &str) -> Option<lettre::Address> {
+    if s.len() > 254
+        || !s
+            .bytes()
+            .all(|c| c.is_ascii_graphic() && !matches!(c, b'<' | b'>'))
+    {
+        return None;
+    }
+    s.parse().ok()
+}
+
+fn trace(
+    peer: std::net::IpAddr,
+    hello: &str,
+    host: &str,
+    protocol: &str,
+    from: &str,
+    to: &str,
+    local: bool,
+) -> String {
+    let literal = match peer {
+        std::net::IpAddr::V4(ip) => format!("[{ip}]"),
+        std::net::IpAddr::V6(ip) => format!("[IPv6:{ip}]"),
+    };
+    let client = if !hello.is_empty()
+        && hello.len() <= 253
+        && hello
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+    {
+        format!("{hello} ({literal})")
+    } else {
+        literal
+    };
+    let date = mail_parser::DateTime::from_timestamp(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64,
+    )
+    .to_rfc822();
+    let received = format!(
+        "Received: from {client}\r\n\tby {host} with {protocol}\r\n\tfor <{to}>; {date}\r\n"
+    );
+    if local {
+        format!("Return-Path: <{from}>\r\n{received}Delivered-To: {to}\r\n")
+    } else {
+        received
+    }
+}
+
+// Separate SMTP envelope from MIME From and To. Trace data in imported EML is untrusted.
+pub(super) fn envelope(bytes: &[u8]) -> Option<(&str, &str)> {
+    let mut lines = bytes.split(|b| *b == b'\n').take(5);
+    let sender = std::str::from_utf8(lines.next()?)
+        .ok()?
+        .strip_prefix("Return-Path: <")?
+        .strip_suffix(">\r")?;
+    if !lines.next()?.starts_with(b"Received: from ")
+        || !lines.next()?.starts_with(b"\tby ")
+        || !lines.next()?.starts_with(b"\tfor <")
+    {
+        return None;
+    }
+    let to = std::str::from_utf8(lines.next()?)
+        .ok()?
+        .strip_prefix("Delivered-To: ")?
+        .strip_suffix('\r')?;
+    Some((sender, to))
+}
+
+#[test]
+fn local_trace_round_trips_and_relay_only_adds_received() {
+    let peer = "::1".parse().unwrap();
+    let local = trace(
+        peer,
+        "[::1]",
+        "site.test",
+        "ESMTPS",
+        "",
+        "me+foo@site.test",
+        true,
+    );
+    assert!(local.contains("from [IPv6:::1]"));
+    assert_eq!(envelope(local.as_bytes()), Some(("", "me+foo@site.test")));
+    let relay = trace(
+        peer,
+        "test.local",
+        "site.test",
+        "ESMTPSA",
+        "me@site.test",
+        "other@else.test",
+        false,
+    );
+    assert!(relay.starts_with("Received: from test.local"));
+    assert_eq!(envelope(relay.as_bytes()), None);
+    assert!(!relay.contains("Return-Path"));
+}
+pub(super) fn smtp(
+    a: &App,
+    mut c: Channel,
+    mut raw: Option<Timed>,
+    peer: std::net::IpAddr,
+) -> Result {
     let max = a.limits.message_bytes;
     let submission = raw.is_none();
     let mut auth = !submission;
     let mut hello = false;
-    let mut sender = false;
+    let host = a.addr.rsplit_once('@').unwrap().1;
+    let mut client = String::new();
+    let mut sender = None;
     let mut recipient = None;
     let start = Instant::now();
     say(&mut c, "220 FlyMail ESMTP")?;
@@ -54,7 +160,8 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
         let response = match op.as_str() {
             "EHLO" | "HELO" => {
                 hello = true;
-                sender = false;
+                client = arg;
+                sender = None;
                 recipient = None;
                 let extra = if submission {
                     "250-AUTH PLAIN\r\n"
@@ -73,7 +180,7 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
                     continue;
                 }
             }
-            "STARTTLS" if raw.is_some() && hello && !sender => {
+            "STARTTLS" if raw.is_some() && hello && sender.is_none() => {
                 if !c.buffer().is_empty() {
                     return Ok(());
                 }
@@ -105,12 +212,14 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
                 "235 Authenticated"
             }
             "MAIL" if !auth => "530 Authentication required",
-            "MAIL" if hello && !sender => {
+            "MAIL" if hello && sender.is_none() => {
                 let Some(from) = path(&arg, "FROM:") else {
                     say(&mut c, "501 Bad sender")?;
                     continue;
                 };
-                if submission && !from.eq_ignore_ascii_case(&a.addr) {
+                if !from.is_empty() && address(from).is_none() {
+                    "501 Bad sender"
+                } else if submission && !from.eq_ignore_ascii_case(&a.addr) {
                     "553 Sender denied"
                 } else if arg.split_whitespace().any(|v| {
                     v.to_ascii_uppercase()
@@ -120,20 +229,27 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
                 }) {
                     "552 Too large"
                 } else {
-                    sender = true;
+                    sender = Some(from.to_owned());
                     "250 OK"
                 }
             }
-            "RCPT" if sender => {
+            "RCPT" if sender.is_some() => {
                 let Some(to) = path(&arg, "TO:") else {
                     say(&mut c, "501 Bad recipient")?;
                     continue;
+                };
+                let postmaster;
+                let to = if to.eq_ignore_ascii_case("postmaster") {
+                    postmaster = format!("postmaster@{host}");
+                    &postmaster
+                } else {
+                    to
                 };
                 if recipient.is_some() {
                     "452 One recipient per transaction"
                 } else if !is_local(&a.addr, to) && (!submission || a.relay.is_none()) {
                     "550 Relay denied"
-                } else if let Ok(addr) = to.parse::<lettre::Address>() {
+                } else if let Some(addr) = address(to) {
                     recipient = Some(addr);
                     "250 OK"
                 } else {
@@ -142,8 +258,16 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
             }
             "DATA" if recipient.is_some() && arg.is_empty() => {
                 let to = recipient.take().unwrap();
-                sender = false;
+                let from = sender.take().unwrap();
                 let local = is_local(&a.addr, to.as_ref());
+                let protocol = if submission {
+                    "ESMTPSA"
+                } else if raw.is_none() {
+                    "ESMTPS"
+                } else {
+                    "ESMTP"
+                };
+                let prefix = trace(peer, &client, host, protocol, &from, to.as_ref(), local);
                 let mut pending = if local {
                     match inbox::Pending::new() {
                         Ok(f) => Some(f),
@@ -155,9 +279,21 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
                 } else {
                     None
                 };
+                if let Some(file) = pending.as_mut()
+                    && file.append(prefix.as_bytes()).is_err()
+                {
+                    say(&mut c, "452 Storage unavailable")?;
+                    continue;
+                }
                 let mut size = 0;
+                let mut in_headers = true;
+                let mut skip_return_path = false;
                 say(&mut c, "354 End with CRLF dot CRLF")?;
-                let mut body = Vec::new();
+                let mut body = if local {
+                    Vec::new()
+                } else {
+                    prefix.as_bytes().to_vec()
+                };
                 let mut v = Vec::with_capacity(2049);
                 loop {
                     read_line_into(&mut c, &mut v)?;
@@ -171,6 +307,16 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
                     }
                     size += chunk.len();
                     if let Some(f) = pending.as_mut() {
+                        // Replace only the old transport Return-Path, including continuations.
+                        if in_headers && !chunk.starts_with(b" ") && !chunk.starts_with(b"\t") {
+                            in_headers = chunk != b"\r\n";
+                            skip_return_path = chunk
+                                .get(..12)
+                                .is_some_and(|s| s.eq_ignore_ascii_case(b"Return-Path:"));
+                        }
+                        if skip_return_path {
+                            continue;
+                        }
                         if f.append(chunk).is_err() {
                             say(&mut c, "452 Storage unavailable")?;
                             return Ok(());
@@ -182,7 +328,7 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
                 if size == 0 {
                     "554 Empty message"
                 } else if let Some(f) = pending {
-                    match f.commit(a, size as u64) {
+                    match f.commit(a, prefix.len() as u64) {
                         Ok(()) => "250 Stored",
                         Err(_) => "452 Storage unavailable",
                     }
@@ -197,7 +343,7 @@ pub(super) fn smtp(a: &App, mut c: Channel, mut raw: Option<Timed>) -> Result {
             }
             "NOOP" => "250 OK",
             "RSET" => {
-                sender = false;
+                sender = None;
                 recipient = None;
                 "250 Reset"
             }

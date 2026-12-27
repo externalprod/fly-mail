@@ -42,4 +42,27 @@ Send a JSON object with `POST /api/v1`. The client must supply Content-Length. M
 
 Use IDs returned in `items`. List fields are optional. Folders are `inbox`, `unread`, `star`, `archive` and `trash`. Search matches the subject, name and sender address. Page numbers start at zero. Flags are read (1), star (2), archive (4) and trash (8). Permanent deletion is unavailable through this API.
 
-Errors include a JSON `error` string. Status codes include 400 for invalid parameters, 401 for a missing or invalid token, 403 for denied access, 404 for a disabled API or missing message, 411 for a missing length, 413 for a large request, 415 for an unsupported media type, 422 for rejected input or relay errors and 500 for processing failures. Check delivery before retrying a send after an ambiguous failure.
+## Message fields in 1.2.1
+
+Treat IDs as opaque. Use the ID returned by list, including for imported messages. List items include `received_at` in Unix milliseconds. The list and read operations expose `envelope_from` and `envelope_to` when FlyMail's SMTP trace is present. An empty reverse path is an empty string. Missing trace fields are null. The read field `to` still comes from the MIME To header. Imported headers are untrusted. Never authorize an action based on these fields.
+
+Read returns `reply_options` (up to 50 addresses from Reply-To, or From when absent) and `reply_to` (first option or null). The text preview uses up to the first MiB of MIME data and 100,000 characters. The attachment count may be incomplete when `attachments_partial` is true. Download returns the entire stored EML with its delivery headers.
+
+Send accepts an optional `reply_to_id`. When that message has a usable Message-ID, the server adds In-Reply-To and References. Supply the chosen recipient explicitly in `to`. The Node client accepts the same field in send.
+
+## Errors
+
+The JSON response includes a human-readable `error`, a stable `code` and a boolean `retryable`. Only retry automatically after an explicit temporary relay rejection, using backoff. If the connection itself breaks, check delivery before resending.
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | invalid_request | Invalid parameters, headers or JSON |
+| 401, 403 | unauthorized, forbidden | Check the dedicated token, permissions and client origin |
+| 404 | api_disabled, message_not_found | Enable the API or refresh the message list |
+| 409 | mailbox_full | Free storage or increase the message or byte quota |
+| 411, 413, 415 | length_required, payload_too_large, unsupported_media_type | Correct the HTTP request |
+| 422 | invalid_message, relay_disabled | Correct the message or configure the relay |
+| 422 | relay_rejected, relay_temporary | Permanent or temporary SMTP rejection |
+| 422, 503 | delivery_unknown | The relay or local disk did not confirm the final result |
+| 503 | storage_error | Mailbox I/O failed. Inspect disk and file permissions |
+| 500 | operation_failed | Unexpected processing error |

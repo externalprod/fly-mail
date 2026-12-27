@@ -1,6 +1,6 @@
 # Archived publication instructions for fly-mail 1.1.0
 
-These checksums and the pinned script apply only to 1.1.0. Do not use this script to release 1.2.0.
+These checksums and the pinned script apply only to 1.1.0. Do not use this script for any other version. For 1.2.1 run the local package check in [TESTS.md](TESTS.md). No registry upload is performed.
 
 This release contains the JavaScript client, CLI, Rust server source, documentation and tests under GPL-2.0-only. Publishing to npm will make the package contents public.
 

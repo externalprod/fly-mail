@@ -41,3 +41,72 @@ def setup():
     (root/"fullchain.pem").write_bytes(leaf.public_bytes(ser.Encoding.PEM))
     (root/"key.pem").write_bytes(key.private_bytes(ser.Encoding.PEM,ser.PrivateFormat.PKCS8,ser.NoEncryption()))
     return exe, tmp, root
+
+
+class Mailbox:
+    """Loopback-only server in the temporary directory returned by setup()."""
+
+    def __init__(self, exe, root, extra=""):
+        import secrets
+        self.exe, self.root = exe, root
+        self.password = secrets.token_hex(32)
+        self.token = secrets.token_hex(32)
+        self.address = "me@example.test"
+        (root / "postbox.conf").write_text(f"""ADDRESS={self.address}
+PASSWORD={self.password}
+MX=127.0.0.1:0
+SUBMIT=127.0.0.1:0
+POP=127.0.0.1:0
+WEB_PORT=0
+API_TOKEN={self.token}
+API_PERMISSIONS=read,flag,send
+{extra}
+""")
+
+    def __enter__(self):
+        import subprocess
+        self.process = subprocess.Popen(
+            [self.exe], cwd=self.root, stdout=subprocess.PIPE, text=True,
+            env={**os.environ, "MALLOC_ARENA_MAX": "2"})
+        try:
+            out = self.process.stdout
+            self.mx, self.sub, self.pop = [
+                int(out.readline().strip().split(":")[-1]) for _ in range(3)]
+            self.url = out.readline().strip().split()[1]
+            assert "Ready" in out.readline()
+        except BaseException:
+            self.stop()
+            raise
+        return self
+
+    def stop(self):
+        self.process.terminate()
+        self.process.wait(timeout=10)
+        self.process.stdout.close()
+
+    def __exit__(self, *args):
+        self.stop()
+
+    def call(self, op, expected=200, **fields):
+        import json
+        import urllib.error
+        req = urllib.request.Request(
+            self.url + "/api/v1", json.dumps(dict(op=op, **fields)).encode(),
+            {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+        try:
+            response = urllib.request.urlopen(req, timeout=10)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            result = json.load(response)
+            assert response.status == expected, (op, response.status, result)
+            return result
+
+    def inbox(self):
+        import poplib
+        import ssl
+        ctx = ssl.create_default_context(cafile=str(self.root / "ca.pem"))
+        client = poplib.POP3_SSL("127.0.0.1", self.pop, context=ctx, timeout=10)
+        client.user(self.address)
+        client.pass_(self.password)
+        return client

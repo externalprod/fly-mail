@@ -2,11 +2,26 @@
 
 # FlyMail
 
+Based on [externalprod/fly-mail](https://github.com/externalprod/fly-mail).
+
 FlyMail is a single-mailbox server written in Rust. It receives SMTP mail, serves POP3 over TLS, and includes local webmail in the same binary. Incoming mail streams to disk. The server needs no separate database or JavaScript runtime.
 
 [Ubuntu and WSL 2](Ubuntu.md) · [Windows](Windows.md) · [Tests](TESTS.md) · [Configure limits](LIMITS.md) · [API](API.md) · [GPL v2](LICENSE)
 
-## Delivery test · 1.2.0
+## Changes in 1.2.1
+
+- Local SMTP delivery records Received, Return-Path and Delivered-To. Tagged recipients survive mailing lists and blind copies. Both postmaster and postmaster at the mailbox domain go to this inbox.
+- Webmail supports imported EML, shows the delivery address and uses Reply-To for replies. When several reply addresses are supplied, select one and confirm the To field before sending. Replies reference the parent message when available.
+- Flag writes use atomic replacement. The API reports quota, storage and delivery failures separately. See [API errors](API.md#errors).
+- For an existing installation, stop the service and back up mail and credentials before upgrading. Existing FlyMail IDs and flags are preserved.
+
+### Importing existing mail
+
+Use a stopped server and a private, local mail directory. Copy regular files with the lowercase .eml extension. For an unowned, nonempty directory verify the mailbox, set IMPORT_MAIL=yes for the first successful launch, then remove the setting. Never edit the directory while the server is running. An existing owner must match ADDRESS.
+
+Non-native filenames are indexed at startup. The files keep their names and contents. Use the opaque IDs returned by list. Dates for these imports use file modification time. POP3 normalizes LF and missing final newlines to CRLF. A line may contain up to 2,046 bytes before the newline. Fix longer lines or stray CR in a separate copy before importing. Preserve the original filenames and adjacent .flags files when restoring. Renaming an imported file changes its identity.
+
+## Previous delivery test · 1.2.0
 
 | System | Delivered | Payload | Peak server memory |
 | --- | ---: | ---: | ---: |
@@ -22,9 +37,9 @@ Twelve SMTP clients sent messages in parallel over STARTTLS. Each message was 5,
 With stable Rust, a C toolchain, Node.js 20+ and Python 3 installed, run the following in a fresh virtual environment. No domain or relay credentials are needed for the tests.
 
 ```sh
-git clone https://github.com/externalprod/fly-mail.git
+git clone https://github.com/astemirsmurfit/fly-mail.git
 cd fly-mail
-python3 -m pip install cryptography psutil
+python3 -m pip install -r requirements-test.txt
 python3 verify.py
 ```
 
@@ -42,12 +57,12 @@ For a persistent inbox, follow the [Ubuntu](Ubuntu.md) or [Windows](Windows.md) 
 The `fly-mail` package includes the Rust source, CLI and a zero-dependency JavaScript client for Node.js 20+. Installing it runs no build scripts. Use the local tarball before registry publication.
 
 ```sh
-npm install ./fly-mail-1.2.0.tgz
+npm install ./fly-mail-1.2.1.tgz
 npx fly-mail --version
 npx fly-mail init
 ```
 
-From a Git checkout, create the tarball with `npm pack`. After publication, the registry install command is `npm install fly-mail@1.2.0`.
+From a Git checkout, create the tarball with `npm pack`. After publication, the registry install command is `npm install fly-mail@1.2.1`.
 
 ### Run a server
 
@@ -67,7 +82,7 @@ for (const message of items) {
 }
 ```
 
-The client also provides `status()`, `read(id)`, `download(id)` returning a Buffer, `flag(id, flag, on)` and `send({ to, subject, body })`. It connects only to 127.0.0.1 and refuses redirects. API errors expose their HTTP status on `error.status`.
+The client also provides `status()`, `read(id)`, `download(id)` returning a Buffer, `flag(id, flag, on)` and `send({ to, subject, body })`. It connects only to 127.0.0.1 and refuses redirects. API errors expose their HTTP status on `error.status` and the API fields `error.code` and `error.retryable`.
 
 ## Connect
 

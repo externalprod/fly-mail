@@ -64,6 +64,8 @@ impl Access {
                 return if v["to"].is_string()
                     && v["body"].is_string()
                     && v.get("subject").is_none_or(Value::is_string)
+                    && v.get("reply_to_id")
+                        .is_none_or(|id| id.as_str().is_some_and(super::inbox::valid_id))
                 {
                     Ok(())
                 } else {
@@ -84,7 +86,7 @@ impl Access {
             _ => return Err(invalid),
         }
         let id = v["id"].as_str().ok_or(invalid)?;
-        if id.len() != 53 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        if !super::inbox::valid_id(id) {
             return Err(invalid);
         }
         Ok(())

@@ -22,7 +22,7 @@ export class FlyMail {
     });
     const data = await response.json();
     if (!response.ok) {
-      throw Object.assign(new Error(data.error || 'FlyMail request failed'), {status: response.status});
+      throw Object.assign(new Error(data.error || 'FlyMail request failed'), {status: response.status, code: data.code, retryable: data.retryable === true});
     }
     return data;
   }
@@ -35,5 +35,5 @@ export class FlyMail {
     return Buffer.from(eml, 'base64');
   }
   flag(id, flag, on) { return this.#call('flag', {id, flag, on}); }
-  send({to, subject = '', body}) { return this.#call('send', {to, subject, body}); }
+  send({to, subject = '', body, reply_to_id}) { return this.#call('send', {to, subject, body, reply_to_id}); }
 }

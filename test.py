@@ -1,5 +1,6 @@
 """Local integration test. Requires Python, cryptography and psutil."""
 import concurrent.futures, pathlib, poplib, psutil, smtplib, socket
+from email.utils import parsedate_to_datetime
 import os, ssl, subprocess, sys, threading, time
 from test_support import setup
 
@@ -49,6 +50,22 @@ def inbox():
     c.user(addr)
     c.pass_(pw)
     return c
+def original(raw, sender, recipient, protocol, local=True):
+    """Validate each generated line before comparing all client-supplied bytes."""
+    if local:
+        line, raw = raw.split(b"\r\n", 1)
+        assert line == f"Return-Path: <{sender}>".encode()
+    source, destination, delivery, raw = raw.split(b"\r\n", 3)
+    assert source.startswith(b"Received: from ") and b"[127.0.0.1]" in source
+    assert destination == f"\tby example.test with {protocol}".encode()
+    target, date = delivery.split(b"; ", 1)
+    assert target == f"\tfor <{recipient}>".encode()
+    assert parsedate_to_datetime(date.decode()).tzinfo
+    if local:
+        line, raw = raw.split(b"\r\n", 1)
+        assert line == f"Delivered-To: {recipient}".encode()
+    return raw
+
 msg=b"Subject: Test\r\n\r\n.hello\r\n"
 start()
 try:
@@ -74,12 +91,15 @@ try:
         c.login(addr,pw)
         assert c.mail("spoof@example.test")[0]==553
         c.sendmail(addr,"other@example.test",msg)
-    assert received==[msg.replace(b".hello",b"..hello")],received
+    assert len(received)==1
+    assert original(received[0],addr,"other@example.test","ESMTPSA",False)==msg.replace(b".hello",b"..hello")
+    saved=next((root/"mail").glob("*.eml")).read_bytes()
+    assert original(saved,"a@example.test",addr,"ESMTPS")==msg
     stop()
     start()
     c=inbox()
-    assert c.stat()==(1,len(msg))
-    assert c.top(1,0)[1]==[b"Subject: Test", b""]
+    assert c.stat()==(1,len(saved))
+    assert c.top(1,0)[1]==saved.split(b"\r\n\r\n",1)[0].split(b"\r\n")+[b""]
     assert c.top(1,1)[1]==c.retr(1)[1]
     uid=c.uidl(1)
     assert c.retr(1)[1][-1]==b".hello"
@@ -148,14 +168,17 @@ try:
         stored=list((root/"mail").glob("*.eml"))
         assert len(stored)==12
         seen=set()
+        total=0
         for path in stored:
             raw=path.read_bytes()
+            total+=len(raw)
+            raw=original(raw,"a@example.test",addr,"ESMTPS")
             ident=int(raw[9:13])
             assert raw==payload(ident), "Stored mail differs from submitted bytes"
             seen.add(ident)
         assert seen==set(range(12)), "Missing or duplicated messages"
         c=inbox()
-        assert c.stat()==(12,12*len(big))
+        assert c.stat()==(12,total)
         for j in range(1,13):
             c.dele(j)
         c.quit()

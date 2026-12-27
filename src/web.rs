@@ -1,4 +1,5 @@
 use super::*;
+use inbox::{StoreError, flags};
 use mail_parser::MessageParser;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -52,12 +53,79 @@ fn respond(s: &mut TcpStream, status: &str, mime: &str, data: &[u8]) -> Result {
     s.write_all(data)?;
     Ok(())
 }
-fn flags(path: &Path) -> u8 {
-    fs::read(path.with_extension("flags"))
-        .ok()
-        .and_then(|b| b.first().copied())
-        .unwrap_or_default()
+fn failure(error: &(dyn std::error::Error + 'static)) -> (&'static str, Value) {
+    let (status, code, message) = match error.downcast_ref::<StoreError>() {
+        Some(StoreError::Full) => (
+            "409 Conflict",
+            "mailbox_full",
+            "Mailbox full. Permanently delete messages or increase the quota before retrying.",
+        ),
+        Some(StoreError::Missing) => ("404 Not Found", "message_not_found", "Message not found"),
+        Some(StoreError::InvalidId) => ("400 Bad Request", "invalid_id", "Invalid message ID"),
+        Some(StoreError::Unconfirmed) => (
+            "503 Service Unavailable",
+            "delivery_unknown",
+            "Could not confirm delivery. Check the mailbox before retrying.",
+        ),
+        None if error.is::<io::Error>() => (
+            "503 Service Unavailable",
+            "storage_error",
+            "Mailbox storage unavailable. Check the mailbox and disk.",
+        ),
+        None => (
+            "500 Internal Server Error",
+            "operation_failed",
+            "Could not complete the operation.",
+        ),
+    };
+    (
+        status,
+        json!({"error":message,"code":code,"retryable":false}),
+    )
 }
+
+fn preview(path: &Path) -> io::Result<(Vec<u8>, bool)> {
+    let file = File::open(path)?;
+    let truncated = file.metadata()?.len() > limits::MIB as u64;
+    let mut bytes = Vec::new();
+    file.take(limits::MIB as u64).read_to_end(&mut bytes)?;
+    Ok((bytes, truncated))
+}
+
+fn reply_headers(
+    builder: lettre::message::MessageBuilder,
+    path: &Path,
+) -> Result<lettre::message::MessageBuilder> {
+    let (bytes, _) = preview(path)?;
+    let Some(m) = MessageParser::default().parse_headers(&bytes) else {
+        return Ok(builder);
+    };
+    let valid = |id: &&str| {
+        id.len() <= 254
+            && id.contains('@')
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_graphic() && !matches!(c, b'<' | b'>'))
+    };
+    let Some(parent) = m.message_id().filter(valid) else {
+        return Ok(builder);
+    };
+    let mut references: Vec<_> = m
+        .references()
+        .or_else(|| m.in_reply_to())
+        .into_iter()
+        .flat_map(|v| v.iter())
+        .rev()
+        .filter(valid)
+        .take(20)
+        .map(|s| format!("<{s}>"))
+        .collect();
+    references.reverse();
+    let id = format!("<{parent}>");
+    references.push(id.clone());
+    Ok(builder.in_reply_to(id).references(references.join(" ")))
+}
+
 fn headers(raw: &[u8]) -> (String, String, String) {
     let Some(m) = MessageParser::default().parse_headers(raw) else {
         return Default::default();
@@ -81,7 +149,20 @@ fn headers(raw: &[u8]) -> (String, String, String) {
 fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
-fn json_response(s: &mut TcpStream, status: &str, value: Value) -> Result {
+fn json_response(s: &mut TcpStream, status: &str, mut value: Value) -> Result {
+    if value.get("error").is_some() && value.get("code").is_none() {
+        value["code"] = json!(match status {
+            "401 Unauthorized" => "unauthorized",
+            "403 Forbidden" => "forbidden",
+            "404 Not Found" => "api_disabled",
+            "411 Length Required" => "length_required",
+            "413 Payload Too Large" => "payload_too_large",
+            "415 Unsupported Media Type" => "unsupported_media_type",
+            "422 Unprocessable Entity" => "invalid_message",
+            _ => "invalid_request",
+        });
+        value["retryable"] = json!(false);
+    }
     respond(s, status, "application/json", &serde_json::to_vec(&value)?)
 }
 // Only fixed-length, one-request-per-connection HTTP is supported.
@@ -130,14 +211,10 @@ impl Web {
                 json_response(s, "422 Unprocessable Entity", value)
             }
             Ok(value) => json_response(s, "200 OK", value),
-            Err(e) if e.to_string() == "missing" => {
-                json_response(s, "404 Not Found", json!({"error":"Message not found"}))
+            Err(e) => {
+                let (status, body) = failure(e.as_ref());
+                json_response(s, status, body)
             }
-            Err(_) => json_response(
-                s,
-                "500 Internal Server Error",
-                json!({"error":"Operation failed"}),
-            ),
         }
     }
 
@@ -305,9 +382,7 @@ impl Web {
             drop(sessions);
             match self.action(op, &v) {
                 Ok(val) => val,
-                Err(_) => {
-                    json!({"error":"Could not complete the operation. Refresh and retry."})
-                }
+                Err(e) => failure(e.as_ref()).1,
             }
         };
         respond(
@@ -329,7 +404,7 @@ impl Web {
             let files = inbox::list()?;
             let size = files.iter().map(|m| m.size).sum::<u64>();
             for m in files.iter().rev() {
-                let f = flags(&m.path);
+                let f = flags(&m.path)?;
                 if f & (TRASH | ARCHIVE | READ) == 0 {
                     unread += 1
                 }
@@ -347,8 +422,10 @@ impl Web {
                     continue;
                 }
                 let mut bytes = Vec::new();
-                let Ok(file) = File::open(&m.path) else {
-                    continue;
+                let file = match File::open(&m.path) {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(e.into()),
                 };
                 file.take(16384).read_to_end(&mut bytes)?;
                 let (subject, name, from) = headers(&bytes);
@@ -363,93 +440,37 @@ impl Web {
                 if total <= offset || items.len() == PAGE {
                     continue;
                 }
-                let id = m.path.file_stem().unwrap().to_string_lossy();
-                items.push(json!({"id":id,"subject":subject,"name":name,"from":from,"flags":f,"size":m.size}))
+                let route = smtp::envelope(&bytes);
+                items.push(json!({"id":m.id,"received_at":m.received_us/1000,
+                    "envelope_to":route.map(|r|r.1),"envelope_from":route.map(|r|r.0),"subject":subject,"name":name,"from":from,"flags":f,"size":m.size}))
             }
             return Ok(
                 json!({"items":items,"total":total,"unread":unread,"size":size,"quota":a.limits.mailbox_bytes,"addr":a.addr,"relay":a.relay.is_some()}),
             );
         }
         if op == "send" {
-            let to = field(v, "to");
-            let subject = field(v, "subject");
-            let text = field(v, "body");
-            if subject.len() > 600
-                || subject.contains(['\r', '\n'])
-                || to.contains(['\r', '\n'])
-                || text.trim().is_empty()
-            {
-                return Ok(json!({"error":"Check the subject and message body."}));
-            }
-            let Ok(dest) = to.parse::<lettre::Address>() else {
-                return Ok(json!({"error":"Check the recipient address."}));
-            };
-            let message = lettre::Message::builder()
-                .from(a.addr.parse()?)
-                .to(lettre::message::Mailbox::new(None, dest))
-                .subject(subject)
-                .header(lettre::message::header::ContentType::TEXT_PLAIN)
-                .body(text.to_owned())?;
-            let mut data = message.formatted();
-            if data.len() > a.limits.message_bytes {
-                return Ok(json!({"error":"Message exceeds the configured size limit."}));
-            }
-            if is_local(&a.addr, to) {
-                if !data.ends_with(b"\r\n") {
-                    data.extend_from_slice(b"\r\n")
-                }
-                if data.split(|b| *b == b'\n').any(|l| l.len() > 2047) {
-                    return Ok(
-                        json!({"error":"Line too long. Split the text into shorter paragraphs."}),
-                    );
-                }
-                let mut file = inbox::Pending::new()?;
-                file.append(&data)?;
-                file.commit(a, data.len() as u64)?;
-            } else if let Some(relay) = a.relay.as_ref() {
-                if relay.send_raw(message.envelope(), &data).is_err() {
-                    return Ok(
-                        json!({"error":"The relay did not confirm delivery. Check before retrying."}),
-                    );
-                }
-            } else {
-                return Ok(
-                    json!({"error":"Configure an SMTP relay to send to external addresses."}),
-                );
-            }
-            return Ok(json!({"ok":true}));
+            return self.send(v);
         }
-        let id = field(v, "id");
-        if id.len() != 53 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-            return Err("bad id".into());
-        }
-        let path = Path::new("mail").join(format!("{id}.eml"));
-        if !path.is_file() {
-            return Err("missing".into());
-        }
+        let path = inbox::resolve(a, field(v, "id"))?;
         if op == "purge" {
             let Ok(_pop) = a.pop.try_lock() else {
                 return Ok(json!({"error":"Mailbox busy. Retry after the POP3 session ends."}));
             };
             let _g = self.changes.lock().unwrap();
             let mut usage = a.delivery.lock().unwrap();
-            if flags(&path) & TRASH == 0 {
+            if flags(&path)? & TRASH == 0 {
                 return Err("not trashed".into());
             }
             let size = path.metadata()?.len();
-            fs::remove_file(&path)?;
-            let _ = fs::remove_file(path.with_extension("flags"));
-            usage.0 = usage.0.saturating_sub(1);
-            usage.1 = usage.1.saturating_sub(size);
-            #[cfg(unix)]
-            File::open("mail")?.sync_all()?;
+            inbox::remove(&path, size, &mut usage)?;
+            inbox::sync_directory()?;
             return Ok(json!({"ok":true}));
         }
         if op == "flag" {
             let _g = self.changes.lock().unwrap();
             let _store = a.delivery.lock().unwrap();
             if !path.is_file() {
-                return Err("missing".into());
+                return Err(StoreError::Missing.into());
             }
             let mask = match field(v, "flag") {
                 "read" => READ,
@@ -458,21 +479,20 @@ impl Web {
                 "trash" => TRASH,
                 _ => return Err("bad flag".into()),
             };
-            let f = flags(&path);
+            let f = flags(&path)?;
             let new = if v["on"] == true { f | mask } else { f & !mask };
-            fs::write(path.with_extension("flags"), [new])?;
+            inbox::set_flags(&path, new)?;
             return Ok(json!({"flags":new}));
         }
-        let bytes = fs::read(path)?;
         if op == "download" {
-            return Ok(json!({"eml":STANDARD.encode(&bytes)}));
+            return Ok(json!({"eml":STANDARD.encode(fs::read(path)?)}));
         }
         if op != "read" {
             return Err("bad action".into());
         }
-        let limit = bytes.len().min(1024 * 1024);
+        let (bytes, truncated) = preview(&path)?;
         let m = MessageParser::default()
-            .parse(&bytes[..limit])
+            .parse(&bytes)
             .ok_or("invalid message")?;
         let body = m.body_text(0).unwrap_or_default();
         let to = m
@@ -480,14 +500,98 @@ impl Web {
             .and_then(|a| a.first())
             .and_then(|f| f.address())
             .unwrap_or("");
-        Ok(
-            json!({"body":body.chars().take(100000).collect::<String>(),"truncated":limit<bytes.len()||body.chars().count()>100000,"to":to,"attachments":m.attachments().len()}),
-        )
+        let reply_to: Vec<_> = m
+            .reply_to()
+            .or_else(|| m.from())
+            .into_iter()
+            .flat_map(|a| a.mailboxes())
+            .filter_map(|mailbox| mailbox.address())
+            .filter(|s| s.parse::<lettre::Address>().is_ok())
+            .take(50)
+            .collect();
+        let route = smtp::envelope(&bytes);
+        Ok(json!({"body":body.chars().take(100000).collect::<String>(),
+            "truncated":truncated||body.chars().count()>100000,
+            "to":to,"reply_to":reply_to.first(),"reply_options":reply_to,
+            "envelope_from":route.map(|r|r.0),"envelope_to":route.map(|r|r.1),
+            "attachments":m.attachments().len(),"attachments_partial":truncated}))
+    }
+
+    fn send(&self, v: &Value) -> Result<Value> {
+        let a = &self.app;
+
+        let to = field(v, "to");
+        let subject = field(v, "subject");
+        let text = field(v, "body");
+        if subject.len() > 600
+            || subject.contains(['\r', '\n'])
+            || to.contains(['\r', '\n'])
+            || text.trim().is_empty()
+        {
+            return Ok(json!({"error":"Check the subject and message body."}));
+        }
+        let Ok(dest) = to.parse::<lettre::Address>() else {
+            return Ok(json!({"error":"Check the recipient address."}));
+        };
+        let mut builder = lettre::Message::builder()
+            .from(a.addr.parse()?)
+            .to(lettre::message::Mailbox::new(None, dest))
+            .subject(subject)
+            .message_id(Some(format!(
+                "<{:032x}@{}>",
+                rand::random::<u128>(),
+                a.addr.rsplit_once('@').unwrap().1
+            )))
+            .header(lettre::message::header::ContentType::TEXT_PLAIN);
+        if let Some(parent) = v.get("reply_to_id") {
+            let path = inbox::resolve(a, parent.as_str().ok_or(StoreError::InvalidId)?)?;
+            builder = reply_headers(builder, &path)?;
+        }
+        let message = builder.body(text.to_owned())?;
+        let mut data = message.formatted();
+        if data.len() > a.limits.message_bytes {
+            return Ok(json!({"error":"Message exceeds the configured size limit."}));
+        }
+        if is_local(&a.addr, to) {
+            if !data.ends_with(b"\r\n") {
+                data.extend_from_slice(b"\r\n")
+            }
+            if data.split(|b| *b == b'\n').any(|l| l.len() > 2047) {
+                return Ok(
+                    json!({"error":"Line too long. Split the text into shorter paragraphs."}),
+                );
+            }
+            let mut file = inbox::Pending::new()?;
+            file.append(&data)?;
+            file.commit(a, 0)?;
+        } else if let Some(relay) = a.relay.as_ref() {
+            if let Err(e) = relay.send_raw(message.envelope(), &data) {
+                return Ok(if e.is_permanent() {
+                    json!({"code":"relay_rejected","retryable":false,"error":"Relay rejected the message."})
+                } else if e.is_transient() {
+                    json!({"code":"relay_temporary","retryable":true,"error":"Temporary relay rejection. Retry later."})
+                } else {
+                    json!({"code":"delivery_unknown","retryable":false,"error":"The relay did not confirm delivery. Check before retrying."})
+                });
+            }
+        } else {
+            return Ok(
+                json!({"code":"relay_disabled","retryable":false,"error":"Configure an SMTP relay to send to external addresses."}),
+            );
+        }
+        Ok(json!({"ok":true}))
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unconfirmed_delivery_does_not_invite_a_retry() {
+        let (status, error) = failure(&StoreError::Unconfirmed);
+        assert_eq!(status, "503 Service Unavailable");
+        assert_eq!(error["code"], "delivery_unknown");
+        assert_eq!(error["retryable"], false);
+    }
     #[test]
     fn requires_unambiguous_http_metadata() {
         for name in [

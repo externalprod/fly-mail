@@ -1,10 +1,11 @@
 [package]
 name = "postbox"
-version = "1.2.0"
+version = "1.2.1"
 license = "GPL-2.0-only"
-repository = "https://github.com/externalprod/fly-mail"
+repository = "https://github.com/astemirsmurfit/fly-mail"
 description = "FlyMail single-mailbox SMTP and POP3 server with local webmail"
 edition = "2024"
+rust-version = "1.98"
 
 [dependencies]
 httparse="1"
@@ -15,6 +16,7 @@ rustls = {version="0.23", default-features=false, features=["ring","std","tls12"
 base64 = "0.22"
 subtle = "2.6"
 rand = "0.8"
+ring = "0.17"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = {version="0.61",features=["Win32_System_JobObjects","Win32_System_Threading","Win32_Security"]}

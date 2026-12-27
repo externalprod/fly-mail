@@ -16,7 +16,7 @@ async function api(op,o={}){
 function run(fn){return (...args)=>Promise.resolve().then(()=>fn(...args)).catch(e=>notify(e.message))}
 function btn(i,label,fn,visible=false){let b=el('button');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.append(icon(i));if(visible)b.append(el('span','',label));b.onclick=run(fn);return b}
 function empty(text,desc=''){let e=el('div','empty');e.append(icon('plane'),el('b','',text),el('p','',desc));return e}
-function date(m,long=false){let d=new Date(Number(m.id.slice(0,20))/1000);return d.toLocaleString('en-US',long?{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}:d.toDateString()===new Date().toDateString()?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short'})}
+function date(m,long=false){let d=new Date(m.received_at);return d.toLocaleString('en-US',long?{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}:d.toDateString()===new Date().toDateString()?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short'})}
 function back(){current=null;$('#app').classList.remove('reading');$('#tools').hidden=true;$('#content').replaceChildren(empty('Select a message','It will appear here.'));if(box)render()}
 function nav(){
  $('nav').replaceChildren();for(const [id,title] of Object.entries(folders)){
@@ -61,9 +61,12 @@ function tools(m){
 async function openMail(m){
  current=m;$('#app').classList.add('reading');render();let c=$('#content');c.replaceChildren(empty('Loading…'));$('#tools').hidden=true;
  let v;try{v=await api('read',{id:m.id})}catch(err){if(current===m){tools(m);c.replaceChildren(empty('Cannot display this message','Use the download button to save the original.'))}return}if(current!==m)return;
+ m.replyOptions=v.reply_options;
  c.replaceChildren(el('h2','',m.subject||'No subject'));
  let person=el('div','person row'),who=el('div');who.append(el('strong','',m.name||m.from||'Unknown sender'),el('p','dim',(m.name?m.from+' · ':'')+'To '+(v.to||box.addr)));
  person.append(el('div','avatar',(m.name||m.from||'?')[0].toUpperCase()),who,el('time','',date(m,true)));c.append(person);
+ if(v.envelope_to&&v.envelope_to!==v.to)c.append(el('p','dim','Delivered to '+v.envelope_to));
+ if(v.reply_to&&v.reply_to!==m.from)c.append(el('p','dim','Reply to '+v.reply_options.join(', ')));
  let code=(m.subject+' '+v.body).match(/(?:код|code|pin|otp)[^0-9]{0,36}([0-9]{4,8})(?![0-9])/i)?.[1];
  if(code){let copy=btn('copy','Copy code',async()=>{await navigator.clipboard.writeText(code);notify('Code copied')});copy.append(code);copy.className='code';c.append(copy)}
  c.append(el('div','body',v.body||'This message has no text.'));
@@ -71,13 +74,33 @@ async function openMail(m){
  c.scrollTop=0;tools(m);
  if(!(m.flags&1)){await api('flag',{id:m.id,flag:'read',on:true});m.flags|=1;if(current===m){tools(m);await refresh()}}
 }
+let replyId;
+$('#send').onreset=()=>{
+ replyId=undefined;
+ $('#choices').hidden=true;
+ $('#recipients').replaceChildren();
+};
+$('#recipients').onchange=()=>{$('#to').value=$('#recipients').value};
 function compose(m){
- if(m){if($('#body').value&& !confirm('Discard this draft and start a reply?'))return;$('#send').reset();$('#to').value=m.from;$('#subj').value='Re: '+m.subject}
+ if(m||replyId){
+  if($('#body').value&&!confirm('Discard this draft?'))return;
+  $('#send').reset();
+ }
+ if(m){
+  replyId=m.id;
+  const addresses=m.replyOptions||[m.from];
+  $('#to').value=addresses[0]||'';
+  if(addresses.length>1){
+   $('#choices').hidden=false;
+   for(const address of addresses)$('#recipients').add(new Option(address,address));
+  }
+  $('#subj').value=/^re:/i.test(m.subject)?m.subject:'Re: '+m.subject;
+ }
  $('#sendError').textContent='';$('#notice').textContent=box.relay?'':'Local delivery only. Send to '+box.addr+' or its tagged addresses.';
  $('#compose').showModal();$(m?'#body':'#to').focus()
 }
 $('#send').onsubmit=async e=>{e.preventDefault();let b=$('#send .primary');b.disabled=true;try{
- await api('send',{to:$('#to').value.trim(),subject:$('#subj').value,body:$('#body').value});$('#compose').close();$('#send').reset();notify('Message sent');await refresh()
+ await api('send',{to:$('#to').value.trim(),subject:$('#subj').value,body:$('#body').value,reply_to_id:replyId});$('#compose').close();$('#send').reset();notify('Message sent');await refresh()
  }catch(err){$('#sendError').textContent=err.message}finally{b.disabled=false}};
 $('#cancel').onclick=()=>$('#compose').close();$('#write').onclick=$('#new').onclick=()=>{$('aside').classList.remove('open');compose()};
 $('#menu').onclick=()=>$('aside').classList.add('open');$('#closeNav').onclick=()=>$('aside').classList.remove('open');

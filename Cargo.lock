@@ -364,7 +364,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "postbox"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "httparse",
@@ -372,6 +372,7 @@ dependencies = [
  "libc",
  "mail-parser",
  "rand",
+ "ring",
  "rustls",
  "serde_json",
  "subtle",

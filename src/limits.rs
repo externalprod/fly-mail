@@ -48,11 +48,12 @@ impl Limits {
         }
         Ok(limits)
     }
-    pub fn accepts(&self, count: usize, used: u64, incoming: u64) -> bool {
+    pub fn accepts(&self, count: usize, used: u64, incoming: u64, trace: u64) -> bool {
         count < self.messages
             && incoming <= self.message_bytes as u64
             && used
                 .checked_add(incoming)
+                .and_then(|n| n.checked_add(trace))
                 .is_some_and(|sum| sum <= self.mailbox_bytes)
     }
 }
@@ -79,10 +80,12 @@ mod tests {
     fn applies_quotas() {
         let l = Limits::parse("MAX_MESSAGES=2\nMESSAGE_MIB=1\nMAILBOX_MIB=2").unwrap();
         let mb = MIB as u64;
-        assert!(l.accepts(1, mb, mb));
-        assert!(!l.accepts(2, mb, 1));
-        assert!(!l.accepts(0, 0, mb + 1));
-        assert!(!l.accepts(1, mb + 1, mb));
-        assert!(!l.accepts(1, u64::MAX, 1));
+        assert!(l.accepts(1, mb, mb, 0));
+        assert!(!l.accepts(2, mb, 1, 0));
+        assert!(!l.accepts(0, 0, mb + 1, 0));
+        assert!(l.accepts(0, 0, mb, 128));
+        assert!(!l.accepts(0, mb, mb, 128));
+        assert!(!l.accepts(1, mb + 1, mb, 0));
+        assert!(!l.accepts(1, u64::MAX, 1, 0));
     }
 }

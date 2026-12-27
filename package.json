@@ -1,6 +1,6 @@
 {
   "name": "fly-mail",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "FlyMail local API client and CLI for the Rust SMTP, POP3 and webmail server",
   "license": "GPL-2.0-only",
   "type": "module",
@@ -8,7 +8,7 @@
   "bin": { "fly-mail": "npm/cli.js" },
   "engines": { "node": ">=20" },
   "scripts": { "test": "node --test npm/client.test.js" },
-  "repository": { "type": "git", "url": "git+https://github.com/externalprod/fly-mail.git" },
+  "repository": { "type": "git", "url": "git+https://github.com/astemirsmurfit/fly-mail.git" },
   "keywords": ["smtp", "pop3", "webmail", "rust"],
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "files": [
@@ -16,6 +16,7 @@
     "Cargo.toml", "Cargo.lock", "postbox.conf.example", "postbox.service",
     "install.sh", "fly-mail-login", "API.md", "LIMITS.md", "Windows.md", "Ubuntu.md",
     "README.ru.md", "Windows.ru.md", "Ubuntu.ru.md", "TESTS*.md", "SECURITY.md",
-    "verify.py", "test_support.py", "test.py", "test_api.py", "test_web.py", "audit.json"
+    "verify.py", "test_support.py", "test.py", "test_api.py", "test_web.py", "audit.json",
+    "test_delivery.py", "test_package.py", "test_browser.py", "requirements-test.txt"
   ]
 }

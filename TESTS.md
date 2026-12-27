@@ -1,17 +1,29 @@
 **English** · [Русский](TESTS.ru.md)
 
-# Reproduce the FlyMail 1.2.0 checks
+# Reproduce the FlyMail 1.2.1 checks
 
 From the repository root, use stable Rust with rustfmt and Clippy, a native C toolchain, Node.js 20+ and Python 3. Install Python packages in a virtual environment. Use `python` on Windows.
 
 ```sh
-python3 -m pip install cryptography psutil
+python3 -m pip install -r requirements-test.txt
 python3 verify.py
 ```
 
-The runner checks formatting, treats Clippy warnings as errors, runs Rust tests, builds the locked release, tests the Node client and runs all three integration suites. Allow 65 MiB of temporary space beyond the build. An interrupted MX connection is intentional. The suites generate temporary credentials, certificates, a mock relay and loopback listeners. No external mailbox is required.
+The runner checks formatting, treats Clippy warnings as errors, runs Rust tests, builds the locked release, tests the Node client and runs four integration suites. Allow 65 MiB of temporary space beyond the build. An interrupted MX connection is intentional. The suites generate temporary credentials, certificates, a mock relay and loopback listeners. No external mailbox is required.
 
-## Recorded results · 2026-12-27
+## Extended checks for 1.2.1
+
+The delivery suite covers imported filenames, LF/CRLF and UIDL, restart, flag errors, quota recovery, SMTP trace and postmaster, reply threading, and three relay failure modes. Both MX and POP disconnects are intentional. The full command also requires cargo-audit and Chromium. The package test builds a second release from the local tarball.
+
+```sh
+python3 -m playwright install chromium
+cargo install cargo-audit --locked
+ROUNDS=10 python3 verify.py --browser --package --audit
+```
+
+Use FLY_MAIL_CHROMIUM to select a locally installed Chromium executable. The CI workflow runs the release and isolated package tests on Linux and Windows, with Chromium on Linux. The SMTP load test validates each generated trace header, compares the remaining bytes with the original payload and checks POP3 sizes including trace bytes.
+
+## Archived results for 1.2.0 · 2026-12-27
 
 | Release binary | Rounds × clients | Exact matches | Before load | Peak |
 | --- | ---: | ---: | ---: | ---: |
@@ -29,6 +41,7 @@ cargo build --release --locked
 ROUNDS=10 python3 test.py ./target/release/postbox
 python3 test_web.py ./target/release/postbox
 python3 test_api.py ./target/release/postbox
+python3 test_delivery.py ./target/release/postbox
 ```
 
 - **Mail** covers SMTP routing, authentication, relay restrictions, interrupted writes, persistence, POP3 TOP, UIDL and retrieval. The default is five rounds.
@@ -37,4 +50,4 @@ python3 test_api.py ./target/release/postbox
 
 ## Dependency review
 
-The [audit report](audit.json) found zero matches across 102 locked dependencies using 1,691 advisories at [RustSec revision 3efcfee](https://github.com/RustSec/advisory-db/commit/3efcfee55d810116c8a14adfd04077b56cf006b0). The scan used a refreshed local database with `--no-fetch`, so the report omits revision metadata. Install cargo-audit and run `python3 verify.py --audit` for a fresh check. See [security scope](SECURITY.md).
+The [audit report](audit.json) found zero matches across 102 locked dependencies using 1,691 advisories at [RustSec revision 3efcfee](https://github.com/RustSec/advisory-db/commit/3efcfee55d810116c8a14adfd04077b56cf006b0). Install cargo-audit and run `python3 verify.py --audit` for a fresh check. See [security scope](SECURITY.md).

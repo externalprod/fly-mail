@@ -19,8 +19,9 @@ test('send only to loopback, preserve status errors, decode EML', async t => {
     for await (const chunk of req) data += chunk;
     const value = JSON.parse(data);
     if (value.op === 'send') {
+      assert.equal(value.reply_to_id, 'parent');
       res.writeHead(403);
-      res.end(JSON.stringify({error:'Sending is disabled'}));
+      res.end(JSON.stringify({error:'Sending is disabled', code:'forbidden', retryable:false}));
     } else res.end(JSON.stringify({...value, eml:'SGVsbG8='}));
   });
   server.listen(0, '127.0.0.1');
@@ -32,5 +33,5 @@ test('send only to loopback, preserve status errors, decode EML', async t => {
   assert.equal((await client.read('id')).id, 'id');
   assert.equal((await client.download('id')).toString(), 'Hello');
   assert.equal((await client.flag('id', 'star', false)).on, false);
-  await assert.rejects(client.send({to:'test@example.test', body:'Test'}), {status:403});
+  await assert.rejects(client.send({to:'test@example.test', body:'Test',reply_to_id:'parent'}), {status:403, code:'forbidden',retryable:false});
 });

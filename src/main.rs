@@ -93,6 +93,7 @@ struct App {
     relay: Option<SmtpTransport>,
     pop: Mutex<()>,
     delivery: Mutex<(usize, u64)>,
+    imports: inbox::Imports,
 }
 fn is_local(addr: &str, to: &str) -> bool {
     if addr.eq_ignore_ascii_case(to) {
@@ -104,6 +105,9 @@ fn is_local(addr: &str, to: &str) -> bool {
     };
     if !host.eq_ignore_ascii_case(domain) || target.len() > 64 {
         return false;
+    }
+    if target.eq_ignore_ascii_case("postmaster") {
+        return true;
     }
     let Some((base, tag)) = target.split_once('+') else {
         return false;
@@ -120,6 +124,8 @@ fn routing() {
         ("A@site.test", true),
         ("a+bank42@site.test", true),
         ("a+@site.test", false),
+        ("PoStMaStEr@site.test", true),
+        ("postmaster@other.test", false),
         ("a+news@other.test", false),
         ("b@site.test", false),
     ] {
@@ -268,21 +274,27 @@ fn main() -> Result {
         .write(true)
         .open("mail/lock")?;
     lock.try_lock()?;
-    inbox::cleanup()?;
+    let files = inbox::list()?;
     let owner = std::path::Path::new("mail/owner");
-    if owner.exists() {
-        if fs::read_to_string(owner)? != addr {
-            return Err("Use a separate mail directory for each ADDRESS".into());
-        }
-    } else {
-        if inbox::usage()?.0 > 0 && get("IMPORT_MAIL") != "yes" {
-            return Err("Verify existing mailbox before setting IMPORT_MAIL=yes".into());
-        }
+    let first = !owner.try_exists()?;
+    if !first && fs::read_to_string(owner)? != addr {
+        return Err("Use a separate mail directory for each ADDRESS".into());
+    }
+    if first && !files.is_empty() && get("IMPORT_MAIL") != "yes" {
+        return Err("Verify existing mailbox before setting IMPORT_MAIL=yes".into());
+    }
+    let imports = inbox::imports(&files)?;
+    if first {
         let mut f = File::create_new(owner)?;
         f.write_all(addr.as_bytes())?;
         f.sync_all()?;
+        inbox::sync_directory()?;
     }
+    inbox::cleanup()?;
+    let usage = (files.len(), files.iter().map(|m| m.size).sum());
+    drop(files);
     let app = Arc::new(App {
+        imports,
         api,
         limits,
         addr,
@@ -290,7 +302,7 @@ fn main() -> Result {
         tls,
         relay,
         pop: Mutex::new(()),
-        delivery: Mutex::new(inbox::usage()?),
+        delivery: Mutex::new(usage),
     });
     let mut threads = vec![];
     for (key, n) in [
@@ -334,17 +346,19 @@ fn serve(a: &App, s: TcpStream, key: &str) -> Result {
     s.set_read_timeout(timeout)?;
     s.set_write_timeout(timeout)?;
     s.set_nodelay(true)?;
+    let peer = s.peer_addr()?.ip();
     let s = Timed(
         s,
         Instant::now() + Duration::from_secs(if key == "POP" { 900 } else { 600 }),
     );
     match key {
         "POP" => pop(a, &mut a.secure(s)?),
-        "SUBMIT" => smtp(a, a.secure(s)?, None),
+        "SUBMIT" => smtp(a, a.secure(s)?, None, peer),
         _ => smtp(
             a,
             BufReader::new(Box::new(Timed(s.0.try_clone()?, s.1))),
             Some(s),
+            peer,
         ),
     }
 }

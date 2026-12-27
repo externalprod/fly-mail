@@ -28,7 +28,7 @@ WEB_SESSION_HOURS=2
 
 Restart the process after editing. On Ubuntu run `sudo systemctl restart postbox` and check `sudo journalctl -u postbox -n 20`. Restarting invalidates active sessions.
 
-The message limit must fit the mailbox. Reducing the quota preserves existing mail. Incoming delivery fails until both the byte and count limits have room. Empty Trash permanently to reclaim space. Allow disk headroom for unfinished deliveries and metadata. The web and API request body limit is separately fixed at 256 KiB.
+The message limit must fit the mailbox. The SMTP size limit applies to client data. The mailbox quota and POP3 sizes include the stored delivery headers. Allow extra space for these headers. For LF imports POP3 reports the normalized CRLF size while disk usage counts the original bytes. Reducing the quota preserves existing mail. Incoming delivery fails until both the byte and count limits have room. Empty Trash permanently to reclaim space. Allow disk headroom for unfinished deliveries and metadata. The web and API request body limit is separately fixed at 256 KiB.
 
 The supplied service has a separate cgroup ceiling of 768 MiB and a soft threshold of 512 MiB. Raising the process ceiling alone leaves the service ceiling intact. To change the service budget as well, use `sudo systemctl edit postbox`, set the following values to match your needs, then restart. Keep the hard cap under 1 GB.
 
