@@ -2,8 +2,6 @@
 
 # FlyMail
 
-Основано на [externalprod/fly-mail](https://github.com/externalprod/fly-mail).
-
 Лёгкий почтовый сервер на Rust для одного ящика. Принимает почту по SMTP, отдаёт её через POP3 с TLS и открывает локальную веб-почту в браузере. Входящие письма записываются на диск частями. Веб-интерфейс встроен в исполняемый файл.
 
 [Настройка лимитов](LIMITS.md) · [API](API.md) · [GPL v2](LICENSE) · [Ubuntu и WSL 2](Ubuntu.ru.md) · [Windows](Windows.ru.md) · [Результаты тестов](TESTS.ru.md)
@@ -50,7 +48,7 @@
 Установите [Rust stable](https://rustup.rs/) и системный компилятор C.
 
 ```bash
-git clone https://github.com/astemirsmurfit/fly-mail.git
+git clone https://github.com/externalprod/fly-mail.git
 cd fly-mail
 cargo build --release --locked
 cargo test --release --locked

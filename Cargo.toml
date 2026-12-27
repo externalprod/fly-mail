@@ -2,7 +2,7 @@
 name = "postbox"
 version = "1.2.1"
 license = "GPL-2.0-only"
-repository = "https://github.com/astemirsmurfit/fly-mail"
+repository = "https://github.com/externalprod/fly-mail"
 description = "FlyMail single-mailbox SMTP and POP3 server with local webmail"
 edition = "2024"
 rust-version = "1.98"

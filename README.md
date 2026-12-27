@@ -2,8 +2,6 @@
 
 # FlyMail
 
-Based on [externalprod/fly-mail](https://github.com/externalprod/fly-mail).
-
 FlyMail is a single-mailbox server written in Rust. It receives SMTP mail, serves POP3 over TLS, and includes local webmail in the same binary. Incoming mail streams to disk. The server needs no separate database or JavaScript runtime.
 
 [Ubuntu and WSL 2](Ubuntu.md) · [Windows](Windows.md) · [Tests](TESTS.md) · [Configure limits](LIMITS.md) · [API](API.md) · [GPL v2](LICENSE)
@@ -37,7 +35,7 @@ Twelve SMTP clients sent messages in parallel over STARTTLS. Each message was 5,
 With stable Rust, a C toolchain, Node.js 20+ and Python 3 installed, run the following in a fresh virtual environment. No domain or relay credentials are needed for the tests.
 
 ```sh
-git clone https://github.com/astemirsmurfit/fly-mail.git
+git clone https://github.com/externalprod/fly-mail.git
 cd fly-mail
 python3 -m pip install -r requirements-test.txt
 python3 verify.py

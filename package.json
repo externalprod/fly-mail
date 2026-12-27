@@ -8,7 +8,7 @@
   "bin": { "fly-mail": "npm/cli.js" },
   "engines": { "node": ">=20" },
   "scripts": { "test": "node --test npm/client.test.js" },
-  "repository": { "type": "git", "url": "git+https://github.com/astemirsmurfit/fly-mail.git" },
+  "repository": { "type": "git", "url": "git+https://github.com/externalprod/fly-mail.git" },
   "keywords": ["smtp", "pop3", "webmail", "rust"],
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "files": [
