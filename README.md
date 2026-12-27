@@ -6,32 +6,22 @@ A Rust mail server for one mailbox on your own domain. A single binary receives 
 
 [Install](Ubuntu.md) · [Limits](LIMITS.md) · [API](API.md) · [Tests](TESTS.md) · [Security](SECURITY.md)
 
-## Performance at a glance · 1.2.1
+<picture>
+  <source media="(max-width: 640px)" srcset="rss-1.2.1.mobile.svg">
+  <img src="rss-1.2.1.svg" width="100%" alt="120 of 120 messages, 599.9 MiB, 12 concurrent clients. RSS started at 4.12 MiB, ended at 4.91 MiB and peaked at 5.32 MiB.">
+</picture>
 
-| Verified messages | Payload | Parallel clients | Peak RSS |
-| ---: | ---: | ---: | ---: |
-| **120 / 120** | **599.9 MiB** | **12** | **5.32 MiB** |
-
-Ubuntu 24.04 on WSL 2 · x86-64 · SMTP with STARTTLS · 10 rounds of 12 messages, each 5,242,017 bytes.
-
-![Server RSS in MiB, starting at 4.12 and ending at 4.91 after ten rounds. Peak 5.32.](rss-1.2.1.svg)
-
-**0** marks the baseline. **1–10** show server RSS after each batch was verified and deleted via POP3S. The dashed line marks the peak across the run, including time between samples. [Reproduce the benchmark](TESTS.md).
-
-<details>
-<summary>Test coverage and results</summary>
+In this local run, 12 clients each sent ten messages of 5,242,017 bytes. Each point shows server memory after a batch was verified and deleted via POP3S. The dashed line marks the peak across the entire run.
 
 | Check | Result |
-| --- | --- |
-| Rust / Node.js | 13 / 13 and 2 / 2 passed |
-| SMTP delivery | 120 original payloads matched byte for byte after checking delivery headers |
+| :--- | :--- |
+| SMTP delivery | **120 of 120** original payloads matched byte for byte after delivery header checks |
+| Unit tests | Rust **13/13** · Node.js **2/2** |
 | Mailbox | EML import, flags, restart and POP3 retrieval passed |
-| Recovery | Quota, storage and relay failure checks passed |
+| Error handling | Quota, storage and relay failure checks passed |
 | Webmail and API | Desktop, mobile and API checks passed |
 
-[Verified CI run](https://github.com/externalprod/fly-mail/actions/runs/52096299875) · [All runs](https://github.com/externalprod/fly-mail/actions/workflows/ci.yml)
-
-</details>
+[Reproduce the benchmark](TESTS.md) · [CI report](https://github.com/externalprod/fly-mail/actions/runs/52096299875) · [All runs](https://github.com/externalprod/fly-mail/actions/workflows/ci.yml)
 
 ## What you can do
 

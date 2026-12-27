@@ -14,7 +14,8 @@
   "files": [
     "npm/*.js", "src/*.rs", "src/index.html", "src/app.js",
     "Cargo.toml", "Cargo.lock", "postbox.conf.example", "postbox.service",
-    "install.sh", "fly-mail-login", "rss-1.2.1.svg", "API.md", "LIMITS.md", "Windows.md", "Ubuntu.md",
+    "install.sh", "fly-mail-login", "rss-1.2.1.svg", "rss-1.2.1.ru.svg",
+            "rss-1.2.1.mobile.svg", "rss-1.2.1.ru.mobile.svg", "API.md", "LIMITS.md", "Windows.md", "Ubuntu.md",
     "README.ru.md", "Windows.ru.md", "Ubuntu.ru.md", "TESTS*.md", "SECURITY.md",
     "verify.py", "test_support.py", "test.py", "test_api.py", "test_web.py", "audit.json",
     "test_docs.py", "test_delivery.py", "test_package.py", "test_browser.py", "requirements-test.txt"

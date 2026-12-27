@@ -20,6 +20,9 @@ for doc in root.glob("*.md"):
     if doc.name in ("README.md", "README.ru.md"):
         if f"git clone {repo}.git" not in text or f"**{version}**" not in text:
             errors.append(f"{doc.name}: check the clone command and source version")
+    for asset in re.findall(r'<(?:img|source)\b[^>]*\bsrc(?:set)?="([^"]+)"', text):
+        if not (root / asset).is_file():
+            errors.append(f"{doc.name}: missing image {asset}")
     for link in re.findall(r"\]\(([^)]+)\)", text):
         path, _, anchor = link.partition("#")
         if "://" in path or path.startswith("mailto:"):
