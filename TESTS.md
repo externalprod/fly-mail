@@ -2,14 +2,18 @@
 
 # Reproduce the FlyMail 1.2.1 checks
 
-From the repository root, use stable Rust with rustfmt and Clippy, a native C toolchain, Node.js 20+ and Python 3. Install Python packages in a virtual environment. Use `python` on Windows.
+From the repository root, use stable Rust with rustfmt and Clippy, a native C toolchain, Node.js 20+ and Python 3.11+. Install Python packages in a virtual environment. Use `python` on Windows.
 
 ```sh
 python3 -m pip install -r requirements-test.txt
 python3 verify.py
 ```
 
-The runner checks formatting, treats Clippy warnings as errors, runs Rust tests, builds the locked release, tests the Node client and runs four integration suites. Allow 65 MiB of temporary space beyond the build. An interrupted MX connection is intentional. The suites generate temporary credentials, certificates, a mock relay and loopback listeners. No external mailbox is required.
+The runner checks README links, package metadata and formatting, treats Clippy warnings as errors, runs Rust tests, builds the locked release, tests the Node client and runs four integration suites. Allow 65 MiB of temporary space beyond the build. An interrupted MX connection is intentional. The suites generate temporary credentials, certificates, a mock relay and loopback listeners. No external mailbox is required.
+
+## Linux measurement for 1.2.1
+
+Ubuntu 24.04 on WSL 2, x86-64, glibc. Running `ROUNDS=10 python3 test.py ./target/release/postbox` with 12 STARTTLS clients produced 120 matches out of 120. RSS before load was 4.12 MiB and VmHWM peaked at 5.32 MiB. Delivery headers are checked separately from the original payload. Both figures exclude the clients and the VM.
 
 ## Extended checks for 1.2.1
 

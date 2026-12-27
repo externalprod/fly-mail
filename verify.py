@@ -19,6 +19,7 @@ def run(*cmd):
     subprocess.run(cmd, check=True)
 
 
+run(sys.executable, "test_docs.py")
 run("cargo", "fmt", "--all", "--", "--check")
 run("cargo", "clippy", "--locked", "--release", "--all-targets", "--", "-D", "warnings")
 run("cargo", "test", "--locked", "--release")

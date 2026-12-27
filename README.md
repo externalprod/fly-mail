@@ -2,9 +2,61 @@
 
 # FlyMail
 
-FlyMail is a single-mailbox server written in Rust. It receives SMTP mail, serves POP3 over TLS, and includes local webmail in the same binary. Incoming mail streams to disk. The server needs no separate database or JavaScript runtime.
+A Rust mail server for one mailbox on your own domain. A single binary receives SMTP, serves POP3 over TLS and runs local webmail. Messages stream to disk as EML files. The server needs neither a database nor Node.js.
 
-[Ubuntu and WSL 2](Ubuntu.md) · [Windows](Windows.md) · [Tests](TESTS.md) · [Configure limits](LIMITS.md) · [API](API.md) · [GPL v2](LICENSE)
+[Install](Ubuntu.md) · [Limits](LIMITS.md) · [API](API.md) · [Tests](TESTS.md) · [Security](SECURITY.md)
+
+## What you can do
+
+- Receive mail for `me@example.org` and tagged addresses such as `me+shop@example.org` in one inbox.
+- Search subjects and senders, star messages, archive them, and restore them from Trash.
+- Preview headers with POP3 `TOP`, read text previews, copy detected verification codes, and download original EML files with attachments.
+- Deliver mail locally or send through an authenticated SMTP relay over TLS.
+
+## Delivery benchmark · 1.2.1
+
+| Ubuntu 24.04 on WSL 2, x86-64 | Result |
+| --- | ---: |
+| Messages delivered and verified | 120 of 120 |
+| Concurrent STARTTLS clients | 12 |
+| Original message data | 599.9 MiB |
+| Peak server RSS | 5.32 MiB |
+
+Each client sent 5,242,017 bytes per round. The test checked the added delivery headers, compared each original message byte for byte and deleted each batch via POP3S. These measurements cover one local run of ten rounds. [Reproduce the test](TESTS.md).
+
+## Getting started
+
+The source on `main` is **1.2.1**. See [Releases](https://github.com/externalprod/fly-mail/releases) for published versions. Build with current stable Rust and a native C toolchain.
+
+```sh
+git clone https://github.com/externalprod/fly-mail.git
+cd fly-mail
+cargo build --release --locked
+./target/release/postbox --version
+```
+
+Follow the [installation guide](Ubuntu.md) to set the address, generate a password and install your TLS certificate and key. Run `postbox check` before starting the service. Then open [local webmail](http://127.0.0.1:8787/).
+
+To try the protocols without a domain or live mailbox, run the [isolated test suite](TESTS.md).
+
+## Connect
+
+The [example configuration](postbox.conf.example) uses these listeners.
+
+| Service | Address | Purpose |
+| --- | --- | --- |
+| SMTP | 127.0.0.1:2525 | Incoming mail with optional STARTTLS |
+| Submission | 127.0.0.1:465 | Authenticated sending over TLS |
+| POP3S | 127.0.0.1:995 | Mail client access over TLS |
+| Webmail | [127.0.0.1:8787](http://127.0.0.1:8787/) | Local browser access |
+
+The installer keeps SMTP on loopback. Set `MX=0.0.0.0:25` explicitly for public mail. Check the configuration before starting the service. Internet delivery requires a reachable mail host, inbound TCP port 25 and DNS records for the domain.
+
+## Operating limits
+
+Default limits are 768 MiB of process memory, 5 MiB per MIME message, 10,000 messages and 5 GiB of mail storage. FlyMail accepts one recipient per transaction and one authenticated POP3 session at a time. Archive and Trash are webmail labels. POP3 sees those messages until permanent deletion.
+
+Keep webmail on loopback. Messages, credentials and private keys require protected storage. FlyMail has no built-in spam filter, inbound sender verification, IMAP or outbound retry queue. Set up filtering, monitoring and backups before public deployment.
 
 ## Changes in 1.2.1
 
@@ -19,37 +71,6 @@ Use a stopped server and a private, local mail directory. Copy regular files wit
 
 Non-native filenames are indexed at startup. The files keep their names and contents. Use the opaque IDs returned by list. Dates for these imports use file modification time. POP3 normalizes LF and missing final newlines to CRLF. A line may contain up to 2,046 bytes before the newline. Fix longer lines or stray CR in a separate copy before importing. Preserve the original filenames and adjacent .flags files when restoring. Renaming an imported file changes its identity.
 
-## Previous delivery test · 1.2.0
-
-| System | Delivered | Payload | Peak server memory |
-| --- | ---: | ---: | ---: |
-| Ubuntu 24.04 on WSL 2 | 120 / 120 | 599.9 MiB | 4.91 MiB |
-| Windows x64 | 60 / 60 | 300.0 MiB | 11.86 MiB |
-
-Twelve SMTP clients sent messages in parallel over STARTTLS. Each message was 5,242,017 bytes. The test compared every saved EML with the original bytes before deleting each batch via POP3S. Peaks cover the server process only. Memory use varies with workload, TLS and platform.
-
-[Reproduce the measurements](TESTS.md) · [Security and deployment](SECURITY.md)
-
-## Try it locally
-
-With stable Rust, a C toolchain, Node.js 20+ and Python 3 installed, run the following in a fresh virtual environment. No domain or relay credentials are needed for the tests.
-
-```sh
-git clone https://github.com/externalprod/fly-mail.git
-cd fly-mail
-python3 -m pip install -r requirements-test.txt
-python3 verify.py
-```
-
-For a persistent inbox, follow the [Ubuntu](Ubuntu.md) or [Windows](Windows.md) guide. Run the built `postbox check` command from the directory with your configuration and PEM files before starting the server. It validates configuration and TLS key pairing without opening sockets or creating a mailbox. The executable and service keep the name `postbox` for compatibility.
-
-## What you can do
-
-- Receive mail for `me@example.org` and tagged addresses such as `me+shop@example.org` in one inbox.
-- Search subjects and senders, star messages, archive them, and restore them from Trash.
-- Preview headers with POP3 `TOP`, read text previews, copy detected verification codes, and download original EML files with attachments.
-- Deliver mail locally or send through an authenticated SMTP relay over TLS.
-
 ## Node.js package
 
 The `fly-mail` package includes the Rust source, CLI and a zero-dependency JavaScript client for Node.js 20+. Installing it runs no build scripts. Use the local tarball before registry publication.
@@ -60,7 +81,7 @@ npx fly-mail --version
 npx fly-mail init
 ```
 
-From a Git checkout, create the tarball with `npm pack`. After publication, the registry install command is `npm install fly-mail@1.2.1`.
+From a Git checkout, create the tarball with `npm pack`.
 
 ### Run a server
 
@@ -81,25 +102,6 @@ for (const message of items) {
 ```
 
 The client also provides `status()`, `read(id)`, `download(id)` returning a Buffer, `flag(id, flag, on)` and `send({ to, subject, body })`. It connects only to 127.0.0.1 and refuses redirects. API errors expose their HTTP status on `error.status` and the API fields `error.code` and `error.retryable`.
-
-## Connect
-
-Start with the [Ubuntu guide](Ubuntu.md) or [Windows guide](Windows.md). The [example configuration](postbox.conf.example) uses these listeners.
-
-| Service | Address | Purpose |
-| --- | --- | --- |
-| SMTP | 127.0.0.1:2525 | Incoming mail with optional STARTTLS |
-| Submission | 127.0.0.1:465 | Authenticated sending over TLS |
-| POP3S | 127.0.0.1:995 | Mail client access over TLS |
-| Webmail | [127.0.0.1:8787](http://127.0.0.1:8787/) | Local browser access |
-
-The installer keeps SMTP on loopback. Set `MX=0.0.0.0:25` explicitly for public mail. Check the configuration before starting the service. Internet delivery requires a reachable mail host, inbound TCP port 25 and DNS records for the domain.
-
-## Operating limits
-
-Default limits are 768 MiB of process memory, 5 MiB per MIME message, 10,000 messages and 5 GiB of mail storage. FlyMail accepts one recipient per transaction and one authenticated POP3 session at a time. Archive and Trash are webmail labels. POP3 sees those messages until permanent deletion.
-
-Keep webmail on loopback. Messages, credentials and private keys require protected storage. FlyMail has no built-in spam filter, inbound sender verification, IMAP or outbound retry queue. Set up filtering, monitoring and backups before public deployment.
 
 ## License
 

@@ -17,6 +17,6 @@
     "install.sh", "fly-mail-login", "API.md", "LIMITS.md", "Windows.md", "Ubuntu.md",
     "README.ru.md", "Windows.ru.md", "Ubuntu.ru.md", "TESTS*.md", "SECURITY.md",
     "verify.py", "test_support.py", "test.py", "test_api.py", "test_web.py", "audit.json",
-    "test_delivery.py", "test_package.py", "test_browser.py", "requirements-test.txt"
+    "test_docs.py", "test_delivery.py", "test_package.py", "test_browser.py", "requirements-test.txt"
   ]
 }
