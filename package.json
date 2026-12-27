@@ -1,5 +1,5 @@
 {
-  "name": "fly-mail",
+  "name": "@defopac/fly-mail",
   "version": "1.2.1",
   "description": "FlyMail local API client and CLI for the Rust SMTP, POP3 and webmail server",
   "license": "GPL-2.0-only",

@@ -13,7 +13,7 @@ version = json.loads(Path("package.json").read_text())["version"]
 try:
     packed, = json.loads(subprocess.check_output(
         [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", root]))
-    assert packed["id"] == f"fly-mail@{version}"
+    assert packed["id"] == f"@defopac/fly-mail@{version}"
     paths = {entry["path"] for entry in packed["files"]}
     assert {"src/main.rs", "Cargo.lock", "src/app.js", "npm/client.js", "npm/cli.js",
             "test_delivery.py", "rss-1.2.1.svg", "rss-1.2.1.ru.svg",
@@ -21,7 +21,7 @@ try:
     assert not any(p.endswith((".pem", ".eml", ".conf", ".key", ".env")) for p in paths)
     subprocess.run([npm, "install", "--offline", "--ignore-scripts", "--no-audit",
                     "--no-fund", "./" + packed["filename"]], check=True, cwd=root)
-    cli = ["node", "node_modules/fly-mail/npm/cli.js"]
+    cli = ["node", "node_modules/@defopac/fly-mail/npm/cli.js"]
     assert subprocess.check_output([*cli, "--version"], cwd=root, text=True).strip() == version
     assert subprocess.run([*cli, "init", "--invalid"], cwd=root, capture_output=True).returncode != 0
     assert not (root / "postbox.conf").exists()
@@ -43,7 +43,7 @@ try:
         env = {**os.environ, "FLY_MAIL_TOKEN": box.token, "FLY_MAIL_PORT": box.url.split(":")[-1]}
         assert json.loads(subprocess.check_output([*cli, "status"], cwd=root, env=env))["messages"] == 0
         subprocess.run(["node", "--input-type=module", "-e", """
-import {FlyMail} from 'fly-mail';
+import {FlyMail} from '@defopac/fly-mail';
 import assert from 'node:assert/strict';
 const m = new FlyMail();
 assert((await m.send({to:'me+local@example.test',subject:'Request',body:'Hello'})).ok);

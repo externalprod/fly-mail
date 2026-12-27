@@ -81,10 +81,10 @@ Non-native filenames are indexed at startup. The files keep their names and cont
 
 For an unprivileged Linux account, use `npx fly-mail init --unprivileged` instead of `init`. It selects loopback ports 1465 for submission and 1995 for POP3S. Existing configurations are never overwritten.
 
-The `fly-mail` package includes the Rust source, CLI and a zero-dependency JavaScript client for Node.js 20+. Installing it runs no build scripts. Use the local tarball before registry publication.
+The `@defopac/fly-mail` package includes the Rust source, CLI and a zero-dependency JavaScript client for Node.js 20+. Installing it runs no build scripts.
 
 ```sh
-npm install ./fly-mail-1.2.1.tgz
+npm install @defopac/fly-mail@1.2.1
 npx fly-mail --version
 npx fly-mail init
 ```
@@ -100,7 +100,7 @@ The CLI builds from source with Cargo and a native C toolchain. Run in a private
 Only Node.js is required for the client. [Enable the API](API.md) with a dedicated token, which you can generate with `npx fly-mail token`. Set `FLY_MAIL_TOKEN` in your client environment. The optional `FLY_MAIL_PORT` defaults to 8787. Run `npx fly-mail status` or use the ES module.
 
 ```js
-import { FlyMail } from 'fly-mail';
+import { FlyMail } from '@defopac/fly-mail';
 
 const mail = new FlyMail();
 const { items } = await mail.list({ folder: 'unread' });
