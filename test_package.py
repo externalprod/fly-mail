@@ -16,7 +16,7 @@ try:
     assert packed["id"] == f"fly-mail@{version}"
     paths = {entry["path"] for entry in packed["files"]}
     assert {"src/main.rs", "Cargo.lock", "src/app.js", "npm/client.js", "npm/cli.js",
-            "test_delivery.py", "test_browser.py", "test_package.py"} <= paths
+            "test_delivery.py", "rss-1.2.1.svg", "test_browser.py", "test_package.py"} <= paths
     assert not any(p.endswith((".pem", ".eml", ".conf", ".key", ".env")) for p in paths)
     subprocess.run([npm, "install", "--offline", "--ignore-scripts", "--no-audit",
                     "--no-fund", "./" + packed["filename"]], check=True, cwd=root)

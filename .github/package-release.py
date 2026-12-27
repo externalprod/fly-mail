@@ -23,7 +23,7 @@ shutil.copy2(Path("target/release") / exe, folder)
 version = subprocess.check_output([folder.resolve() / exe, "--version"], text=True)
 assert version.strip() == f"FlyMail {release}"
 
-files = ["LICENSE", "postbox.conf.example", "LIMITS.md", "SECURITY.md", "API.md",
+files = ["LICENSE", "postbox.conf.example", "LIMITS.md", "SECURITY.md", "rss-1.2.1.svg", "API.md",
          "README.md", "README.ru.md", "TESTS.md", "TESTS.ru.md"]
 files += (["Windows.md", "Windows.ru.md"] if windows else
           ["Ubuntu.md", "Ubuntu.ru.md", "install.sh", "fly-mail-login", "postbox.service"])

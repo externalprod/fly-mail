@@ -6,23 +6,39 @@ A Rust mail server for one mailbox on your own domain. A single binary receives 
 
 [Install](Ubuntu.md) · [Limits](LIMITS.md) · [API](API.md) · [Tests](TESTS.md) · [Security](SECURITY.md)
 
+## Performance at a glance · 1.2.1
+
+| Verified messages | Payload | Parallel clients | Peak RSS |
+| ---: | ---: | ---: | ---: |
+| **120 / 120** | **599.9 MiB** | **12** | **5.32 MiB** |
+
+Ubuntu 24.04 on WSL 2 · x86-64 · SMTP with STARTTLS · 10 rounds of 12 messages, each 5,242,017 bytes.
+
+![Server RSS in MiB, starting at 4.12 and ending at 4.91 after ten rounds. Peak 5.32.](rss-1.2.1.svg)
+
+**0** marks the baseline. **1–10** show server RSS after each batch was verified and deleted via POP3S. The dashed line marks the peak across the run, including time between samples. [Reproduce the benchmark](TESTS.md).
+
+<details>
+<summary>Test coverage and results</summary>
+
+| Check | Result |
+| --- | --- |
+| Rust / Node.js | 13 / 13 and 2 / 2 passed |
+| SMTP delivery | 120 original payloads matched byte for byte after checking delivery headers |
+| Mailbox | EML import, flags, restart and POP3 retrieval passed |
+| Recovery | Quota, storage and relay failure checks passed |
+| Webmail and API | Desktop, mobile and API checks passed |
+
+[Verified CI run](https://github.com/externalprod/fly-mail/actions/runs/52096299875) · [All runs](https://github.com/externalprod/fly-mail/actions/workflows/ci.yml)
+
+</details>
+
 ## What you can do
 
 - Receive mail for `me@example.org` and tagged addresses such as `me+shop@example.org` in one inbox.
 - Search subjects and senders, star messages, archive them, and restore them from Trash.
 - Preview headers with POP3 `TOP`, read text previews, copy detected verification codes, and download original EML files with attachments.
 - Deliver mail locally or send through an authenticated SMTP relay over TLS.
-
-## Delivery benchmark · 1.2.1
-
-| Ubuntu 24.04 on WSL 2, x86-64 | Result |
-| --- | ---: |
-| Messages delivered and verified | 120 of 120 |
-| Concurrent STARTTLS clients | 12 |
-| Original message data | 599.9 MiB |
-| Peak server RSS | 5.32 MiB |
-
-Each client sent 5,242,017 bytes per round. The test checked the added delivery headers, compared each original message byte for byte and deleted each batch via POP3S. These measurements cover one local run of ten rounds. [Reproduce the test](TESTS.md).
 
 ## Getting started
 
