@@ -1,20 +1,11 @@
-name: Publish FlyMail 1.2.1 assets
-on:
-  push:
-    branches: ['release-assets/v1.2.1']
-    paths: ['.github/workflows/release-assets.yml', '.github/package-release.py']
+name: Build release candidates
+on: workflow_dispatch
 
 permissions:
   contents: read
 
-concurrency: fly-mail-v1-2-1-assets
-
-env:
-  SOURCE_SHA: abc4cfe89d18501893aa2368241acd4f2fe5196e
-
 jobs:
   build:
-    if: github.repository == 'astemirsmurfit/fly-mail'
     strategy:
       fail-fast: false
       matrix:
@@ -28,11 +19,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          path: release-source
-          ref: ${{ env.SOURCE_SHA }}
-          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.22.3'
@@ -41,59 +27,17 @@ jobs:
           python-version: '3.12'
       - run: rustup toolchain install 1.101.0 --profile minimal --component clippy,rustfmt
       - name: Build and run the release checks
-        working-directory: release-source
-        shell: bash
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           python -m pip install -r requirements-test.txt
-          python verify.py
-          python ../.github/package-release.py
-      - name: Pack the Node.js client from the tag
+          python verify.py --package
+          python .github/package-release.py
+      - name: Pack the tested Node.js client
         if: runner.os == 'Linux'
-        working-directory: release-source
-        run: |
-          # npm records file modes. Match the verified archive's private build directory.
-          set -euo pipefail
-          staging=$(mktemp -d)
-          git archive "$SOURCE_SHA" | (umask 077 && tar --no-same-permissions -xf - -C "$staging")
-          dest="$PWD/dist"
-          (cd "$staging" && npm pack --ignore-scripts --pack-destination "$dest")
-          echo 'ca501c982bb87fa8189129d53e6de01729bea3ef1b32117185bd0b7f4c8cd50f  dist/fly-mail-1.2.1.tgz' | sha256sum -c -
+        run: npm pack --ignore-scripts --pack-destination dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: packages-${{ runner.os }}
-          path: release-source/dist/*
+          path: dist/*
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
-
-  publish:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: packages-*
-          path: dist
-          merge-multiple: true
-      - name: Verify release target, publish assets and check downloads
-        working-directory: dist
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          test "$(gh api "repos/$GH_REPO/git/ref/tags/v1.2.1" --jq .object.sha)" = "$SOURCE_SHA"
-          test "$(gh api "repos/$GH_REPO/releases/tags/v1.2.1" --jq .id)" = 499351634
-          files=(fly-mail-1.2.1-linux-x86_64.tar.gz fly-mail-1.2.1-windows-x86_64.zip fly-mail-1.2.1.tgz)
-          sha256sum "${files[@]}" > SHA256SUMS
-          cat SHA256SUMS
-          gh release upload v1.2.1 "${files[@]}" SHA256SUMS
-          gh release download v1.2.1 --dir downloaded
-          cmp SHA256SUMS downloaded/SHA256SUMS
-          cd downloaded
-          sha256sum -c SHA256SUMS

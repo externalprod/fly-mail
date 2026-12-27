@@ -1,4 +1,4 @@
-"""Package the tested FlyMail 1.2.1 executable on each native runner."""
+"""Package the tested FlyMail executable on each native runner."""
 import json
 from pathlib import Path
 import shutil
@@ -7,20 +7,24 @@ import sys
 import tarfile
 import zipfile
 
+package = json.loads(Path("package.json").read_text(encoding="utf-8"))
+release = package["version"]
+commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+source = f"https://github.com/externalprod/fly-mail/tree/{commit}"
 windows = sys.platform == "win32"
 platform = "windows" if windows else "linux"
 output = Path("dist")
 output.mkdir(exist_ok=True)
-name = f"fly-mail-1.2.1-{platform}-x86_64"
+name = f"fly-mail-{release}-{platform}-x86_64"
 folder = Path("bundle") / name
 folder.mkdir(parents=True)
 exe = "postbox.exe" if windows else "postbox"
 shutil.copy2(Path("target/release") / exe, folder)
 version = subprocess.check_output([folder.resolve() / exe, "--version"], text=True)
-assert version.strip() == "FlyMail 1.2.1"
+assert version.strip() == f"FlyMail {release}"
 
 files = ["LICENSE", "postbox.conf.example", "LIMITS.md", "SECURITY.md", "API.md",
-         "README.md", "README.ru.md"]
+         "README.md", "README.ru.md", "TESTS.md", "TESTS.ru.md"]
 files += (["Windows.md", "Windows.ru.md"] if windows else
           ["Ubuntu.md", "Ubuntu.ru.md", "install.sh", "fly-mail-login", "postbox.service"])
 for item in files:
@@ -35,7 +39,7 @@ host = next(line.split(": ", 1)[1] for line in
 assert host.startswith("x86_64-")
 metadata = json.loads(subprocess.check_output(
     ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", host]))
-notices = ["FlyMail 1.2.1", "https://github.com/astemirsmurfit/fly-mail/tree/v1.2.1", ""]
+notices = [f"FlyMail {release}", source, ""]
 for pkg in metadata["packages"]:
     if not pkg["source"]:
         continue
@@ -51,7 +55,7 @@ for pkg in metadata["packages"]:
 guide = "Windows.ru.md" if windows else "Ubuntu.ru.md"
 prefix = ".\\postbox.exe" if windows else "./postbox"
 (folder / "START-HERE.txt").write_text(
-    "FlyMail 1.2.1 | x86-64\n\n"
+    f"FlyMail {release} | x86-64\n\n"
     f"Сервер уже собран. Пропустите сборку и копирование программы в {guide}.\n"
     "Для ручного запуска скопируйте postbox.conf.example в postbox.conf, задайте ADDRESS и PASSWORD.\n"
     f"Сгенерировать пароль можно командой {prefix} password.\n"
@@ -60,7 +64,7 @@ prefix = ".\\postbox.exe" if windows else "./postbox"
     "Для обновления сначала остановите службу и сделайте резервную копию почты и настроек.\n\n"
     "The server is prebuilt. Skip compilation and copying the executable in the installation guide.\n"
     "Keep the mailbox, credentials and TLS private key in a private directory.\n"
-    "Source: https://github.com/astemirsmurfit/fly-mail/tree/v1.2.1\n", encoding="utf-8-sig")
+    f"Source: {source}\n", encoding="utf-8-sig")
 
 if windows:
     with zipfile.ZipFile(output / (name + ".zip"), "w", zipfile.ZIP_DEFLATED) as archive:
